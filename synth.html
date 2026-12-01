@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>POLYWORK // Modular Browser DAW & DSP Synthesizer</title>
+<style>
+  :root {
+    --bg: #090b10; --panel: #10141f; --panel2: #161c2c; --border: #253048;
+    --text: #e2e8f0; --muted: #8492a6; --accent: #22d3ee; --pink: #f472b6;
+    --ok: #34d399; --amber: #fbbf24; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; min-height: 100vh; display: flex; flex-direction: column; font-size: 13px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  }
+  .brand { font-family: var(--mono); font-weight: 700; display: flex; align-items: center; gap: 10px; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(34,211,238,.35); background: rgba(34,211,238,.12); color: var(--accent); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, select {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    padding: 6px 10px; border-radius: 6px; font-family: var(--mono); font-size: 12px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); color: #fff; }
+  button.primary { background: rgba(34,211,238,.16); border-color: var(--accent); color: var(--accent); }
+  button.active { background: rgba(52,211,153,.18); border-color: var(--ok); color: var(--ok); }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 370px; gap: 12px; padding: 12px; }
+  @media (max-width: 1050px) { main { grid-template-columns: 1fr; } }
+  .patch-wrap {
+    position: relative; background: radial-gradient(circle at 20% 20%, #111827 0%, #07090e 100%);
+    border: 1px solid var(--border); border-radius: 10px; min-height: 490px; overflow: hidden;
+    background-image: radial-gradient(rgba(148,163,184,.12) 1px, transparent 1px); background-size: 20px 20px;
+  }
+  svg#cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+  .node {
+    position: absolute; width: 218px; background: rgba(16,20,31,.94); border: 1px solid var(--border);
+    border-radius: 10px; z-index: 2; box-shadow: 0 10px 28px rgba(0,0,0,.45); user-select: none;
+  }
+  .node-hdr {
+    padding: 7px 10px; background: var(--panel2); border-bottom: 1px solid var(--border); border-radius: 10px 10px 0 0;
+    font-family: var(--mono); font-size: 11px; font-weight: 700; display: flex; justify-content: space-between; cursor: grab;
+  }
+  .node-body { padding: 8px 10px; display: flex; flex-direction: column; gap: 7px; }
+  .param { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .param-row { display: flex; justify-content: space-between; }
+  .param input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .ports { display: flex; justify-content: space-between; margin-top: 4px; padding-top: 6px; border-top: 1px dashed rgba(148,163,184,.18); }
+  .port-col { display: flex; flex-direction: column; gap: 4px; }
+  .port {
+    display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 10px; cursor: pointer; color: #cbd5e1;
+  }
+  .dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--accent); background: #090b10; display: inline-block; }
+  .port.out .dot { border-color: var(--pink); }
+  .port.selected .dot { background: var(--amber); border-color: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .side { display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .card-hdr {
+    padding: 8px 12px; background: var(--panel2); border-bottom: 1px solid var(--border);
+    font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; align-items: center;
+  }
+  canvas.scope { width: 100%; height: 145px; display: block; background: #05070b; }
+  .seq-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; padding: 10px; }
+  .step-btn { padding: 8px 0; text-align: center; font-size: 11px; }
+  .step-btn.on { background: rgba(34,211,238,.22); border-color: var(--accent); color: #fff; }
+  .step-btn.now { outline: 2px solid var(--amber); }
+  .keys { display: grid; grid-template-columns: repeat(13, 1fr); gap: 3px; padding: 10px; }
+  .key-btn { padding: 16px 2px 6px; font-size: 10px; text-align: center; background: #1e293b; }
+  .key-btn.sharp { background: #090d16; color: var(--accent); }
+  .key-btn:active, .key-btn.pressed { background: var(--accent); color: #05070b; }
+  .meter { font-family: var(--mono); font-size: 11px; padding: 8px 12px; color: var(--ok); display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>POLYWORK // BLOB-URL AUDIOWORKLET DSP</span>
+    <span class="pill" id="sr-badge">48 kHz</span>
+  </div>
+  <div class="toolbar">
+    <button class="primary" id="btn-power">Start Audio Engine</button>
+    <button id="btn-seq">Seq: OFF</button>
+    <button id="btn-pluck">Pluck String</button>
+    <select id="preset-sel">
+      <option value="harp">Preset: Karplus Cathedral</option>
+      <option value="acid">Preset: Moog Acid Ladder</option>
+      <option value="drone">Preset: Hybrid String + Osc</option>
+    </select>
+    <button id="btn-wav">Export 16-bit WAV</button>
+  </div>
+</header>
+
+<main>
+  <section class="patch-wrap" id="patch-bay">
+    <svg id="cables"></svg>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <div class="card-hdr"><span>Live Oscilloscope & FFT Spectrum</span><span id="scope-mode-lbl">WAVE + FFT</span></div>
+      <canvas id="scope-wave" class="scope"></canvas>
+      <canvas id="scope-fft" class="scope" style="border-top:1px solid var(--border)"></canvas>
+      <div class="meter"><span id="peak-lbl">Peak: 0.000</span><span id="nan-lbl">DSP: FINITE OK</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr"><span>16-Step Sequencer (120 BPM)</span><span id="bpm-lbl">120 BPM</span></div>
+      <div class="seq-grid" id="seq-grid"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr"><span>MIDI / Keyboard Trigger (A..K)</span><span>C4 – C5</span></div>
+      <div class="keys" id="kbd"></div>
+    </div>
+  </aside>
+</main>
+
+<script id="dsp-core">
+(function (root) {
+  'use strict';
+
+  function sanitize(x) { return Number.isFinite(x) ? (Math.abs(x) < 1e-18 ? 0 : x) : 0; }
+  function clamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
+
+  class PolyBlepOsc {
+    constructor(sr) { this.sr = sr; this.phase = 0; }
+    polyBlep(t, dt) {
+      if (t < dt) { t /= dt; return t + t - t * t - 1; }
+      if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; }
+      return 0;
+    }
+    process(freq, wave = 0) {
+      const f = clamp(freq, 10, this.sr * 0.45);
+      const dt = f / this.sr;
+      const t = this.phase;
+      this.phase = (t + dt) % 1;
+      let y = 0;
+      if (wave === 0) { // Sawtooth
+        y = 2 * t - 1 - this.polyBlep(t, dt);
+      } else if (wave === 1) { // Square
+        y = (t < 0.5 ? 1 : -1) + this.polyBlep(t, dt) - this.polyBlep((t + 0.5) % 1, dt);
+      } else if (wave === 2) { // Triangle
+        y = 1 - 4 * Math.abs(Math.round(t - 0.25) - (t - 0.25));
+      } else { // Sine
+        y = Math.sin(2 * Math.PI * t);
+      }
+      return sanitize(y);
+    }
+  }
+
+  class KarplusStrongString {
+    constructor(sr) {
+      this.sr = sr;
+      this.maxLen = Math.ceil(sr / 20) + 16;
+      this.buf = new Float32Array(this.maxLen);
+      this.writeIdx = 0;
+      this.prevLp = 0;
+      this.seed = 0x1234567;
+      this.freq = 220;
+    }
+    _rand() {
+      this.seed = (this.seed * 1664525 + 1013904223) >>> 0;
+      return (this.seed / 0x7FFFFFFF) - 1;
+    }
+    pluck(freq = 220, amp = 0.9) {
+      this.freq = clamp(freq, 32, 3200);
+      const len = Math.max(2, Math.min(this.maxLen - 2, Math.round(this.sr / this.freq)));
+      let lp = 0, sum = 0;
+      const tmp = new Float32Array(len);
+      for (let i = 0; i < len; i++) {
+        const w = this._rand() * amp;
+        lp = 0.55 * w + 0.45 * lp; // Plucked excitation warmth
+        tmp[i] = lp;
+        sum += lp;
+      }
+      const mean = sum / len;
+      for (let i = 0; i < len; i++) {
+        const pos = (this.writeIdx - len + i + this.maxLen) % this.maxLen;
+        this.buf[pos] = tmp[i] - mean; // Zero-DC pluck prevents thump
+      }
+      this.prevLp = 0;
+    }
+    process(freq, damping = 0.35, decay = 0.996) {
+      const f = clamp(freq || this.freq, 32, 3200);
+      const d = clamp(damping, 0.02, 0.90);
+      // Exact 1-pole loop filter phase delay compensation: d / (1 - d) samples
+      const filterDelay = d / (1 - d);
+      const delay = clamp(this.sr / f - filterDelay, 2, this.maxLen - 3);
+      const intD = Math.floor(delay);
+      const frac = delay - intD;
+      const i0 = (this.writeIdx - intD + this.maxLen) % this.maxLen;
+      const i1 = (i0 - 1 + this.maxLen) % this.maxLen;
+      const delayed = this.buf[i0] * (1 - frac) + this.buf[i1] * frac;
+      const fb = clamp(decay, 0.8, 0.9985);
+      const lp = sanitize((1 - d) * delayed + d * this.prevLp) * fb;
+      this.prevLp = lp;
+      this.buf[this.writeIdx] = clamp(lp, -2, 2);
+      this.writeIdx = (this.writeIdx + 1) % this.maxLen;
+      return clamp(lp, -1.5, 1.5);
+    }
+  }
+
+  class MoogLadderFilter {
+    constructor(sr) {
+      this.sr = sr;
+      this.s = new Float64Array(4);
+    }
+    process(input, cutoffHz = 1800, resonance = 0.45) {
+      const x0 = clamp(sanitize(input), -4, 4);
+      const fc = clamp(cutoffHz, 30, this.sr * 0.42);
+      const res = clamp(resonance, 0, 3.85);
+      // 2x oversampled Huovilainen-style 4-pole tanh ladder
+      const fcNorm = fc / (this.sr * 2);
+      const g = clamp(1 - Math.exp(-2 * Math.PI * fcNorm), 0.0005, 0.82);
+      let out = 0;
+      for (let os = 0; os < 2; os++) {
+        const fb = res * (this.s[3] - 0.5 * x0 * 0.0);
+        let u = Math.tanh(clamp(x0 - fb, -8, 8));
+        for (let i = 0; i < 4; i++) {
+          const v = g * (u - Math.tanh(this.s[i]));
+          this.s[i] = clamp(sanitize(this.s[i] + v), -4, 4);
+          u = this.s[i];
+        }
+        out = u;
+      }
+      return clamp(sanitize(out), -1.5, 1.5);
+    }
+  }
+
+  class AlgorithmicReverb {
+    constructor(sr) {
+      const scale = sr / 44100;
+      const combBase = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+      const apBase = [556, 441, 341, 225];
+      const mkDelays = (lens, spread) => lens.map(n => {
+        const sz = Math.max(8, Math.round((n + spread) * scale));
+        return { buf: new Float32Array(sz), idx: 0, lp: 0 };
+      });
+      this.combL = mkDelays(combBase, 0);
+      this.combR = mkDelays(combBase, 23);
+      this.apL = mkDelays(apBase, 0);
+      this.apR = mkDelays(apBase, 23);
+    }
+    _comb(c, inp, fb, damp) {
+      const out = c.buf[c.idx];
+      c.lp = sanitize(out * (1 - damp) + c.lp * damp);
+      c.buf[c.idx] = clamp(sanitize(inp + c.lp * fb), -4, 4);
+      c.idx = (c.idx + 1) % c.buf.length;
+      return out;
+    }
+    _allpass(a, inp) {
+      const bufOut = a.buf[a.idx];
+      const out = sanitize(-inp + bufOut);
+      a.buf[a.idx] = clamp(sanitize(inp + bufOut * 0.5), -4, 4);
+      a.idx = (a.idx + 1) % a.buf.length;
+      return out;
+    }
+    processStereo(inL, inR, room = 0.82, damp = 0.35, wet = 0.32) {
+      const mono = clamp(sanitize((inL + inR) * 0.5) * 0.04, -1, 1);
+      const fb = clamp(0.68 + room * 0.28, 0.2, 0.96);
+      const d = clamp(damp * 0.7, 0.05, 0.85);
+      let l = 0, r = 0;
+      for (let i = 0; i < 8; i++) {
+        l += this._comb(this.combL[i], mono, fb, d);
+        r += this._comb(this.combR[i], mono, fb, d);
+      }
+      for (let i = 0; i < 4; i++) {
+        l = this._allpass(this.apL[i], l);
+        r = this._allpass(this.apR[i], r);
+      }
+      const w = clamp(wet, 0, 1);
+      return [
+        clamp(sanitize(inL * (1 - w * 0.5) + l * w), -1.2, 1.2),
+        clamp(sanitize(inR * (1 - w * 0.5) + r * w), -1.2, 1.2)
+      ];
+    }
+  }
+
+  class DspGraphEngine {
+    constructor(sr = 48000) {
+      this.sr = sr;
+      this.osc = new PolyBlepOsc(sr);
+      this.lfo = new PolyBlepOsc(sr);
+      this.ks = new KarplusStrongString(sr);
+      this.moog = new MoogLadderFilter(sr);
+      this.rev = new AlgorithmicReverb(sr);
+      this.env = 0;
+      this.gate = false;
+      this.params = {
+        oscFreq: 110, oscWave: 0, oscGain: 0.35,
+        ksFreq: 220, ksDamp: 0.32, ksDecay: 0.996, ksGain: 0.85,
+        lfoRate: 2.2, lfoDepth: 450,
+        cutoff: 2200, resonance: 1.6,
+        room: 0.84, wet: 0.32, master: 0.8
+      };
+      // Active cable connections: { src, dst }
+      this.routes = [
+        { src: 'ks', dst: 'moog' },
+        { src: 'osc', dst: 'moog' },
+        { src: 'lfo', dst: 'cutoff' },
+        { src: 'moog', dst: 'reverb' },
+        { src: 'reverb', dst: 'out' }
+      ];
+      this.ks.pluck(220, 0.85);
+    }
+    hasRoute(src, dst) {
+      for (let i = 0; i < this.routes.length; i++) {
+        if (this.routes[i].src === src && this.routes[i].dst === dst) return true;
+      }
+      return false;
+    }
+    triggerNote(freq, mode = 'both') {
+      if (mode === 'both' || mode === 'ks') {
+        this.params.ksFreq = freq;
+        this.ks.pluck(freq, 0.9);
+      }
+      if (mode === 'both' || mode === 'osc') {
+        this.params.oscFreq = freq * 0.5;
+        this.env = 1.0;
+      }
+    }
+    renderBlock(outL, outR) {
+      const p = this.params;
+      const n = outL.length;
+      const rKsMoog = this.hasRoute('ks', 'moog');
+      const rOscMoog = this.hasRoute('osc', 'moog');
+      const rKsRev = this.hasRoute('ks', 'reverb');
+      const rOscRev = this.hasRoute('osc', 'reverb');
+      const rKsOut = this.hasRoute('ks', 'out');
+      const rOscOut = this.hasRoute('osc', 'out');
+      const rLfoCut = this.hasRoute('lfo', 'cutoff');
+      const rMoogRev = this.hasRoute('moog', 'reverb');
+      const rMoogOut = this.hasRoute('moog', 'out');
+      const rRevOut = this.hasRoute('reverb', 'out');
+
+      for (let i = 0; i < n; i++) {
+        this.env *= 0.99985;
+        const sOsc = this.osc.process(p.oscFreq, Math.round(p.oscWave)) * p.oscGain * (0.25 + 0.75 * this.env);
+        const sKs = this.ks.process(p.ksFreq, p.ksDamp, p.ksDecay) * p.ksGain;
+        const sLfo = this.lfo.process(p.lfoRate, 3);
+
+        const moogIn = (rKsMoog ? sKs : 0) + (rOscMoog ? sOsc : 0);
+        const modCutoff = p.cutoff + (rLfoCut ? sLfo * p.lfoDepth : 0);
+        const sMoog = this.moog.process(moogIn, modCutoff, p.resonance);
+
+        const revIn = (rMoogRev ? sMoog : 0) + (rKsRev ? sKs : 0) + (rOscRev ? sOsc : 0);
+        const [revL, revR] = this.rev.processStereo(revIn, revIn, p.room, 0.35, p.wet);
+
+        let busL = (rRevOut ? revL : 0) + (rMoogOut ? sMoog : 0) + (rKsOut ? sKs : 0) + (rOscOut ? sOsc : 0);
+        let busR = (rRevOut ? revR : 0) + (rMoogOut ? sMoog : 0) + (rKsOut ? sKs : 0) + (rOscOut ? sOsc : 0);
+
+        // Soft master saturation limiter -> strictly within [-1, 1] and finite
+        outL[i] = Math.tanh(sanitize(busL * p.master));
+        outR[i] = Math.tanh(sanitize(busR * p.master));
+      }
+    }
+  }
+
+  function encodeWavPCM16(left, right, sampleRate = 48000) {
+    const n = left.length;
+    const dataBytes = n * 4;
+    const buf = new ArrayBuffer(44 + dataBytes);
+    const v = new DataView(buf);
+    const wStr = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+    wStr(0, 'RIFF'); v.setUint32(4, 36 + dataBytes, true); wStr(8, 'WAVE');
+    wStr(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+    v.setUint16(22, 2, true); v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true);
+    wStr(36, 'data'); v.setUint32(40, dataBytes, true);
+    let pos = 44;
+    for (let i = 0; i < n; i++) {
+      const l = Math.round(clamp(sanitize(left[i]), -1, 1) * 32767);
+      const r = Math.round(clamp(sanitize(right[i]), -1, 1) * 32767);
+      v.setInt16(pos, l, true); v.setInt16(pos + 2, r, true);
+      pos += 4;
+    }
+    return new Uint8Array(buf);
+  }
+
+  root.DSP_CORE = {
+    PolyBlepOsc, KarplusStrongString, MoogLadderFilter, AlgorithmicReverb, DspGraphEngine, encodeWavPCM16
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : self);
+</script>
+
+<script>
+(function () {
+  if (typeof document === 'undefined') return;
+  const { DspGraphEngine, encodeWavPCM16 } = window.DSP_CORE;
+
+  // Build Node-Graph UI Metadata
+  const NODE_DEFS = [
+    {
+      id: 'ks', title: 'KARPLUS-STRONG STRING', x: 24, y: 24,
+      params: [
+        { k: 'ksFreq', lbl: 'Pitch (Hz)', min: 55, max: 880, step: 1, val: 220 },
+        { k: 'ksDamp', lbl: 'Damping', min: 0.05, max: 0.9, step: 0.01, val: 0.32 },
+        { k: 'ksDecay', lbl: 'Decay', min: 0.92, max: 0.998, step: 0.001, val: 0.996 },
+        { k: 'ksGain', lbl: 'Gain', min: 0, max: 1.2, step: 0.01, val: 0.85 }
+      ],
+      ins: [], outs: [{ id: 'ks', lbl: 'AUDIO OUT' }]
+    },
+    {
+      id: 'osc', title: 'POLYBLEP OSCILLATOR', x: 24, y: 268,
+      params: [
+        { k: 'oscFreq', lbl: 'Freq (Hz)', min: 40, max: 880, step: 1, val: 110 },
+        { k: 'oscWave', lbl: 'Wave 0:Saw 1:Sq 2:Tri', min: 0, max: 3, step: 1, val: 0 },
+        { k: 'oscGain', lbl: 'Gain', min: 0, max: 1.0, step: 0.01, val: 0.35 }
+      ],
+      ins: [], outs: [{ id: 'osc', lbl: 'AUDIO OUT' }]
+    },
+    {
+      id: 'lfo', title: 'LFO MODULATOR', x: 280, y: 310,
+      params: [
+        { k: 'lfoRate', lbl: 'Rate (Hz)', min: 0.1, max: 18, step: 0.1, val: 2.2 },
+        { k: 'lfoDepth', lbl: 'Cutoff Depth', min: 0, max: 2400, step: 10, val: 450 }
+      ],
+      ins: [], outs: [{ id: 'lfo', lbl: 'CV OUT' }]
+    },
+    {
+      id: 'moog', title: 'MOOG 4-POLE LADDER', x: 280, y: 40,
+      params: [
+        { k: 'cutoff', lbl: 'Cutoff (Hz)', min: 60, max: 12000, step: 10, val: 2200 },
+        { k: 'resonance', lbl: 'Resonance', min: 0, max: 3.75, step: 0.05, val: 1.6 }
+      ],
+      ins: [{ id: 'moog', lbl: 'AUDIO IN' }, { id: 'cutoff', lbl: 'CUTOFF CV' }],
+      outs: [{ id: 'moog', lbl: 'FILTER OUT' }]
+    },
+    {
+      id: 'reverb', title: 'ALGORITHMIC REVERB', x: 540, y: 40,
+      params: [
+        { k: 'room', lbl: 'Room Size', min: 0.1, max: 0.98, step: 0.01, val: 0.84 },
+        { k: 'wet', lbl: 'Wet Mix', min: 0, max: 1, step: 0.01, val: 0.32 }
+      ],
+      ins: [{ id: 'reverb', lbl: 'AUDIO IN' }],
+      outs: [{ id: 'reverb', lbl: 'STEREO OUT' }]
+    },
+    {
+      id: 'out', title: 'MASTER BUS', x: 540, y: 268,
+      params: [{ k: 'master', lbl: 'Master Gain', min: 0, max: 1.2, step: 0.01, val: 0.8 }],
+      ins: [{ id: 'out', lbl: 'MAIN IN' }], outs: []
+    }
+  ];
+
+  const state = {
+    params: {
+      oscFreq: 110, oscWave: 0, oscGain: 0.35, ksFreq: 220, ksDamp: 0.32, ksDecay: 0.996, ksGain: 0.85,
+      lfoRate: 2.2, lfoDepth: 450, cutoff: 2200, resonance: 1.6, room: 0.84, wet: 0.32, master: 0.8
+    },
+    routes: [
+      { src: 'ks', dst: 'moog' }, { src: 'osc', dst: 'moog' },
+      { src: 'lfo', dst: 'cutoff' }, { src: 'moog', dst: 'reverb' }, { src: 'reverb', dst: 'out' }
+    ],
+    selectedOut: null
+  };
+
+  let audioCtx = null, workletNode = null, analyser = null, running = false;
+  let seqOn = false, seqStep = 0;
+  const seqNotes = [220, 0, 261.63, 329.63, 293.66, 0, 392.0, 329.63, 440, 0, 392.0, 329.63, 293.66, 261.63, 220, 0];
+  const bay = document.getElementById('patch-bay');
+  const svg = document.getElementById('cables');
+  const portEls = { out: {}, in: {} };
+
+  function postWorklet(msg) {
+    if (workletNode) workletNode.port.postMessage(msg);
+  }
+
+  function renderPatchBay() {
+    bay.querySelectorAll('.node').forEach(n => n.remove());
+    portEls.out = {}; portEls.in = {};
+    for (const def of NODE_DEFS) {
+      const el = document.createElement('div');
+      el.className = 'node';
+      el.style.left = def.x + 'px'; el.style.top = def.y + 'px';
+      let html = `<div class="node-hdr"><span>${def.title}</span><span>::</span></div><div class="node-body">`;
+      for (const p of def.params) {
+        html += `<div class="param"><div class="param-row"><span>${p.lbl}</span><span id="val-${p.k}">${state.params[p.k]}</span></div>` +
+                `<input type="range" data-k="${p.k}" min="${p.min}" max="${p.max}" step="${p.step}" value="${state.params[p.k]}"></div>`;
+      }
+      html += `<div class="ports"><div class="port-col">`;
+      for (const inp of def.ins) html += `<div class="port in" data-kind="in" data-port="${inp.id}"><span class="dot"></span>${inp.lbl}</div>`;
+      html += `</div><div class="port-col">`;
+      for (const outp of def.outs) html += `<div class="port out" data-kind="out" data-port="${outp.id}">${outp.lbl}<span class="dot"></span></div>`;
+      html += `</div></div></div>`;
+      el.innerHTML = html;
+      bay.appendChild(el);
+
+      el.querySelectorAll('.port.in').forEach(pe => { portEls.in[pe.dataset.port] = pe; });
+      el.querySelectorAll('.port.out').forEach(pe => { portEls.out[pe.dataset.port] = pe; });
+
+      // Drag node
+      const hdr = el.querySelector('.node-hdr');
+      hdr.onmousedown = (e) => {
+        const sx = e.clientX, sy = e.clientY, ox = def.x, oy = def.y;
+        const mm = (ev) => {
+          def.x = Math.max(8, ox + ev.clientX - sx);
+          def.y = Math.max(8, oy + ev.clientY - sy);
+          el.style.left = def.x + 'px'; el.style.top = def.y + 'px';
+          drawCables();
+        };
+        const mu = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
+        window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+      };
+    }
+
+    bay.querySelectorAll('input[type="range"]').forEach(inp => {
+      inp.oninput = () => {
+        const k = inp.dataset.k, v = parseFloat(inp.value);
+        state.params[k] = v;
+        document.getElementById(`val-${k}`).textContent = v;
+        postWorklet({ type: 'params', params: { [k]: v } });
+      };
+    });
+
+    bay.querySelectorAll('.port').forEach(pe => {
+      pe.onclick = () => {
+        const kind = pe.dataset.kind, port = pe.dataset.port;
+        if (kind === 'out') {
+          bay.querySelectorAll('.port.selected').forEach(x => x.classList.remove('selected'));
+          state.selectedOut = (state.selectedOut === port) ? null : port;
+          if (state.selectedOut) pe.classList.add('selected');
+        } else if (state.selectedOut) {
+          const idx = state.routes.findIndex(r => r.src === state.selectedOut && r.dst === port);
+          if (idx >= 0) state.routes.splice(idx, 1);
+          else state.routes.push({ src: state.selectedOut, dst: port });
+          state.selectedOut = null;
+          bay.querySelectorAll('.port.selected').forEach(x => x.classList.remove('selected'));
+          postWorklet({ type: 'routes', routes: state.routes });
+          drawCables();
+        }
+      };
+    });
+    drawCables();
+  }
+
+  function drawCables() {
+    const br = bay.getBoundingClientRect();
+    let paths = '';
+    for (const r of state.routes) {
+      const a = portEls.out[r.src]?.querySelector('.dot'), b = portEls.in[r.dst]?.querySelector('.dot');
+      if (!a || !b) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const x1 = ra.left + ra.width / 2 - br.left, y1 = ra.top + ra.height / 2 - br.top;
+      const x2 = rb.left + rb.width / 2 - br.left, y2 = rb.top + rb.height / 2 - br.top;
+      const dx = Math.max(40, Math.abs(x2 - x1) * 0.55);
+      const col = r.src === 'lfo' ? '#fbbf24' : '#22d3ee';
+      paths += `<path d="M ${x1} ${y1} C ${x1+dx} ${y1}, ${x2-dx} ${y2}, ${x2} ${y2}" fill="none" stroke="${col}" stroke-width="2.5" stroke-opacity="0.85"/>`;
+    }
+    svg.innerHTML = paths;
+  }
+
+  async function initAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      else await audioCtx.suspend();
+      running = audioCtx.state === 'running';
+      document.getElementById('btn-power').textContent = running ? 'Audio: RUNNING' : 'Resume Audio';
+      document.getElementById('btn-power').classList.toggle('active', running);
+      return;
+    }
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    document.getElementById('sr-badge').textContent = `${Math.round(audioCtx.sampleRate / 1000)} kHz`;
+    const coreCode = document.getElementById('dsp-core').textContent;
+    const processorCode = `
+      ${coreCode}
+      class ModularDspProcessor extends AudioWorkletProcessor {
+        constructor() {
+          super();
+          this.engine = new globalThis.DSP_CORE.DspGraphEngine(sampleRate);
+          this.port.onmessage = (e) => {
+            const m = e.data;
+            if (m.type === 'params') Object.assign(this.engine.params, m.params);
+            else if (m.type === 'routes') this.engine.routes = m.routes;
+            else if (m.type === 'note') this.engine.triggerNote(m.freq, m.mode);
+          };
+        }
+        process(_inputs, outputs) {
+          const out = outputs[0];
+          if (out && out.length >= 2) this.engine.renderBlock(out[0], out[1]);
+          else if (out && out.length === 1) this.engine.renderBlock(out[0], new Float32Array(out[0].length));
+          return true;
+        }
+      }
+      registerProcessor('modular-dsp', ModularDspProcessor);
+    `;
+    try {
+      const blobUrl = URL.createObjectURL(new Blob([processorCode], { type: 'application/javascript' }));
+      await audioCtx.audioWorklet.addModule(blobUrl);
+      URL.revokeObjectURL(blobUrl);
+      workletNode = new AudioWorkletNode(audioCtx, 'modular-dsp', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      workletNode.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      postWorklet({ type: 'params', params: state.params });
+      postWorklet({ type: 'routes', routes: state.routes });
+      running = true;
+      document.getElementById('btn-power').textContent = 'Audio: RUNNING';
+      document.getElementById('btn-power').classList.add('active');
+    } catch (err) {
+      document.getElementById('nan-lbl').textContent = 'WORKLET NEEDS HTTP(S)';
+      console.error('AudioWorklet error:', err);
+    }
+  }
+
+  function triggerFreq(f) {
+    if (!audioCtx) initAudio().then(() => postWorklet({ type: 'note', freq: f, mode: 'both' }));
+    else postWorklet({ type: 'note', freq: f, mode: 'both' });
+  }
+
+  // Sequencer & Keyboard
+  const seqEl = document.getElementById('seq-grid');
+  for (let i = 0; i < 16; i++) {
+    const b = document.createElement('button');
+    b.className = 'step-btn' + (seqNotes[i] ? ' on' : '');
+    b.textContent = seqNotes[i] ? Math.round(seqNotes[i]) : '—';
+    b.onclick = () => {
+      seqNotes[i] = seqNotes[i] ? 0 : [220, 261.63, 293.66, 329.63, 392, 440][i % 6];
+      b.classList.toggle('on', !!seqNotes[i]);
+      b.textContent = seqNotes[i] ? Math.round(seqNotes[i]) : '—';
+    };
+    seqEl.appendChild(b);
+  }
+  setInterval(() => {
+    if (!seqOn) return;
+    const btns = seqEl.querySelectorAll('.step-btn');
+    btns.forEach((b, i) => b.classList.toggle('now', i === seqStep));
+    if (seqNotes[seqStep]) triggerFreq(seqNotes[seqStep]);
+    seqStep = (seqStep + 1) % 16;
+  }, 125);
+
+  const NOTE_KEYS = [
+    ['C',261.63,false], ['C#',277.18,true], ['D',293.66,false], ['D#',311.13,true],
+    ['E',329.63,false], ['F',349.23,false], ['F#',369.99,true], ['G',392.00,false],
+    ['G#',415.30,true], ['A',440.00,false], ['A#',466.16,true], ['B',493.88,false], ['C5',523.25,false]
+  ];
+  const kbdEl = document.getElementById('kbd');
+  NOTE_KEYS.forEach(([nm, fr, sh]) => {
+    const b = document.createElement('button');
+    b.className = 'key-btn' + (sh ? ' sharp' : '');
+    b.textContent = nm;
+    b.onmousedown = () => triggerFreq(fr);
+    kbdEl.appendChild(b);
+  });
+
+  // Presets & WAV Export
+  const PRESETS = {
+    harp: {
+      params: { oscFreq: 110, oscWave: 0, oscGain: 0.12, ksFreq: 220, ksDamp: 0.25, ksDecay: 0.997, ksGain: 0.95, lfoRate: 1.4, lfoDepth: 350, cutoff: 4200, resonance: 1.1, room: 0.88, wet: 0.42, master: 0.85 },
+      routes: [{ src:'ks', dst:'moog' }, { src:'osc', dst:'moog' }, { src:'lfo', dst:'cutoff' }, { src:'moog', dst:'reverb' }, { src:'reverb', dst:'out' }]
+    },
+    acid: {
+      params: { oscFreq: 65.4, oscWave: 0, oscGain: 0.85, ksFreq: 130.8, ksDamp: 0.5, ksDecay: 0.96, ksGain: 0.1, lfoRate: 3.5, lfoDepth: 1600, cutoff: 950, resonance: 3.35, room: 0.55, wet: 0.18, master: 0.8 },
+      routes: [{ src:'osc', dst:'moog' }, { src:'lfo', dst:'cutoff' }, { src:'moog', dst:'reverb' }, { src:'reverb', dst:'out' }]
+    },
+    drone: {
+      params: { oscFreq: 146.8, oscWave: 2, oscGain: 0.55, ksFreq: 293.6, ksDamp: 0.15, ksDecay: 0.998, ksGain: 0.7, lfoRate: 0.4, lfoDepth: 900, cutoff: 1800, resonance: 2.1, room: 0.94, wet: 0.55, master: 0.8 },
+      routes: [{ src:'ks', dst:'moog' }, { src:'osc', dst:'moog' }, { src:'lfo', dst:'cutoff' }, { src:'moog', dst:'reverb' }, { src:'reverb', dst:'out' }]
+    }
+  };
+  document.getElementById('preset-sel').onchange = (e) => {
+    const p = PRESETS[e.target.value];
+    if (!p) return;
+    Object.assign(state.params, p.params);
+    state.routes = p.routes.map(r => ({ ...r }));
+    renderPatchBay();
+    postWorklet({ type: 'params', params: state.params });
+    postWorklet({ type: 'routes', routes: state.routes });
+    triggerFreq(state.params.ksFreq);
+  };
+
+  document.getElementById('btn-power').onclick = initAudio;
+  document.getElementById('btn-pluck').onclick = () => triggerFreq(state.params.ksFreq);
+  document.getElementById('btn-seq').onclick = (e) => {
+    seqOn = !seqOn;
+    e.target.textContent = `Seq: ${seqOn ? 'ON' : 'OFF'}`;
+    e.target.classList.toggle('active', seqOn);
+  };
+
+  document.getElementById('btn-wav').onclick = () => {
+    const sr = 48000, total = sr * 3;
+    const eng = new DspGraphEngine(sr);
+    Object.assign(eng.params, state.params);
+    eng.routes = state.routes.map(r => ({ ...r }));
+    const L = new Float32Array(total), R = new Float32Array(total);
+    const blkL = new Float32Array(128), blkR = new Float32Array(128);
+    for (let i = 0; i < total; i += 128) {
+      if (i % 12032 === 0) eng.triggerNote(seqNotes[(i / 12032) % 16] || state.params.ksFreq, 'both');
+      eng.renderBlock(blkL, blkR);
+      const take = Math.min(128, total - i);
+      L.set(blkL.subarray(0, take), i);
+      R.set(blkR.subarray(0, take), i);
+    }
+    const wavBytes = encodeWavPCM16(L, R, sr);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([wavBytes], { type: 'audio/wav' }));
+    a.download = 'polywork_dsp_export.wav';
+    a.click();
+  };
+
+  // Live Oscilloscope + FFT rendering loop
+  const wCan = document.getElementById('scope-wave'), wCtx = wCan.getContext('2d');
+  const fCan = document.getElementById('scope-fft'), fCtx = fCan.getContext('2d');
+  wCan.width = 340; wCan.height = 145; fCan.width = 340; fCan.height = 145;
+  const timeData = new Float32Array(1024), freqData = new Uint8Array(512);
+
+  function drawScopes() {
+    wCtx.fillStyle = '#05070b'; wCtx.fillRect(0, 0, wCan.width, wCan.height);
+    fCtx.fillStyle = '#05070b'; fCtx.fillRect(0, 0, fCan.width, fCan.height);
+    let peak = 0, finiteOk = true;
+    if (analyser && running) {
+      analyser.getFloatTimeDomainData(timeData);
+      analyser.getByteFrequencyData(freqData);
+      wCtx.strokeStyle = '#22d3ee'; wCtx.lineWidth = 1.6; wCtx.beginPath();
+      for (let i = 0; i < timeData.length; i++) {
+        const s = timeData[i];
+        if (!Number.isFinite(s)) finiteOk = false;
+        peak = Math.max(peak, Math.abs(s));
+        const x = (i / (timeData.length - 1)) * wCan.width;
+        const y = (0.5 - s * 0.45) * wCan.height;
+        i === 0 ? wCtx.moveTo(x, y) : wCtx.lineTo(x, y);
+      }
+      wCtx.stroke();
+
+      const bars = 64;
+      for (let i = 0; i < bars; i++) {
+        const mag = freqData[i * 4] / 255;
+        const bh = mag * (fCan.height - 10);
+        fCtx.fillStyle = `hsl(${185 + i * 1.4}, 90%, 58%)`;
+        fCtx.fillRect(i * (fCan.width / bars), fCan.height - bh, (fCan.width / bars) - 1, bh);
+      }
+    } else {
+      wCtx.strokeStyle = '#1e293b'; wCtx.beginPath();
+      wCtx.moveTo(0, wCan.height / 2); wCtx.lineTo(wCan.width, wCan.height / 2); wCtx.stroke();
+    }
+    document.getElementById('peak-lbl').textContent = `Peak: ${peak.toFixed(3)}`;
+    document.getElementById('nan-lbl').textContent = finiteOk ? 'DSP: FINITE OK' : 'DSP: NaN DETECTED';
+    requestAnimationFrame(drawScopes);
+  }
+
+  renderPatchBay();
+  window.addEventListener('resize', drawCables);
+  requestAnimationFrame(drawScopes);
+})();
+</script>
+</body>
+</html>
